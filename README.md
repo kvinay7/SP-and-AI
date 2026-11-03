@@ -7,10 +7,16 @@
 | **Semester 2** | Signal Processing, Computer Vision, Optimization | Core AI and signal-processing concepts |
 | **Semester 3** | **Elective 1 + Elective 2 + Major Project I** | Specialization and project development |
 | **Semester 4** | **Elective 3 + Elective 4 + Major Project II** | Advanced specialization and project completion |
-
+---
 | Semester | Elective | Career focus |
 |---|---|---|
-| **Semester 3** | Neural Networks & Deep Learning | AI/Software + Academia |
-| **Semester 3** | Quantum Machine Learning | Quantum AI|
-| **Semester 4** | Biomedical Data Science | MedTech |
-| **Semester 4** | Remote Sensing Data Analysis | Space/Edge |
+| **Semester 3** | Neural Networks & Deep Learning | Software |
+| **Semester 3** | Remote Sensing Data Analysis | Space |
+| **Semester 4** | Speech and Audio Processing | Indic AI |
+| **Semester 4** | Quantum Machine Learning | Quantum|
+---
+1. AI Systems Engineer (GenAI/Agentic + Software)
+2. AI Solutions / Forward-Deployed Engineer
+3. Geospatial AI Engineer
+4. Quantum AI Engineer
+5. Speech Engineer
