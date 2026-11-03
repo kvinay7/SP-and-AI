@@ -15,8 +15,7 @@
 | **Semester 4** | Speech and Audio Processing | Indic AI |
 | **Semester 4** | Quantum Machine Learning | Quantum|
 ---
-1. AI Systems Engineer (GenAI/Agentic + Software)
-2. AI Solutions / Forward-Deployed Engineer
-3. Geospatial AI Engineer
-4. Quantum AI Engineer
-5. Speech Engineer
+1. **C1 → AI Solutions/Platform Engineer**
+2. **C1 → Quantum/Speech AI Engineer**
+3. **C1 → Geospatial AI Engineer**
+4. **C1 → Asst Professor / PhD**
