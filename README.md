@@ -2,7 +2,7 @@
 
 | Semester | Subjects / Learning Areas | Focus |
 |---|---|---|
-| **Foundation** | Python, NumPy, Pandas, Matplotlib | Programming and data analysis |
+| **[Foundation](https://github.com/kvinay7/SP-and-AI/blob/main/Semester-1/Machine%20Learning/Week-0.md#data-analysis)** | Python, NumPy, Pandas, Matplotlib | Programming and data analysis |
 | **Semester 1** | Linear Algebra, Probability & Statistics, Machine Learning | Mathematical and ML foundations |
 | **Semester 2** | Signal Processing, Computer Vision, Optimization | Core AI and signal-processing concepts |
 | **Semester 3** | **Elective 1 + Elective 2 + Major Project I** | Specialization and project development |
