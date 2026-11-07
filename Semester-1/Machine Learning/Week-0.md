@@ -13,3 +13,6 @@
 | **Role in AI/ML** | Controls the program workflow | Supports numerical computation and matrix operations | Prepares and analyzes datasets | Visualizes data distributions and relationships |
 | **Example syntax** | `sum(salaries) / len(salaries)` | `np.mean(salaries)` | `df.groupby("department")["salary"].mean()` | `plt.bar(departments, salaries)` |
 
+---
+
+## [Machine Learning](https://github.com/kvinay7/interview-preparation/blob/main/AI%20Engineering.md#2-machine-learning-ml)
