@@ -1,11 +1,19 @@
 ## 1. Train/Val/Test Split, Stratified K-Fold & Leakage Check
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Golden rule:** Fit scalers, imputers, encoders, and vocabulary counts **inside** each training fold—never before splitting.
 - **Stratified K-Fold:** Preserves class proportions across folds; always assert disjointness and full index coverage.
 - **Production gotchas:** Random splits leak when data has user IDs, sessions, entities (use `GroupKFold`), or timestamps (use time-based splits).
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+Suppose $n = 6$ samples with labels $y = [0, 0, 0, 1, 1, 1]$ and $k = 3$ folds:
+- Class `0` indices: `[0, 1, 2]` $\rightarrow$ deal round-robin into folds 0, 1, 2.
+- Class `1` indices: `[3, 4, 5]` $\rightarrow$ deal round-robin into folds 0, 1, 2.
+- **Result:** Every fold has exactly **1** class-`0` and **1** class-`1` sample (ratio 50/50 preserved), with zero overlap.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -49,7 +57,7 @@ def stratified_kfold_indices(y, k=5, seed=42):
     return folds
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 import java.util.*;
 
@@ -90,9 +98,7 @@ public final class SplitUtils {
 
         for (List<Integer> indices : byClass.values()) {
             Collections.shuffle(indices, rng);
-            for (int i = 0; i < indices.size(); i++) {
-                buckets.get(i % k).add(indices.get(i));
-            }
+            for (int i = 0; i < indices.size(); i++) buckets.get(i % k).add(indices.get(i));
         }
 
         List<Fold> folds = new ArrayList<>();
@@ -118,11 +124,31 @@ public final class SplitUtils {
 }
 ```
 
+### Step 4: Library (`sklearn`) & Verification Plot
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.model_selection import StratifiedKFold
+
+y = np.array([0] * 70 + [1] * 30)
+skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
+ratios = [y[val_idx].mean() for _, val_idx in skf.split(np.zeros((len(y), 1)), y)]
+
+plt.figure(figsize=(6, 3))
+plt.bar(range(1, 6), ratios)
+plt.axhline(y.mean(), color="red", linestyle="--", label="Global class-1 ratio")
+plt.ylabel("Class-1 Fraction")
+plt.xlabel("Fold")
+plt.title("Stratified K-Fold Class Balance")
+plt.legend()
+plt.show()
+```
+
 ---
 
 ## 2. Confusion Matrix & Classification Metrics
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **0–1 loss vs. metrics:** $\text{Accuracy} = 1 - \text{Error Rate}$, which is misleading on imbalanced classes.
 - **Trade-offs:**
   - **Precision** $= \frac{\text{TP}}{\text{TP}+\text{FP}}$: prioritize when false positives are costly (spam, alerting).
@@ -130,7 +156,15 @@ public final class SplitUtils {
   - **Specificity** $= \frac{\text{TN}}{\text{TN}+\text{FP}}$ and **FPR** $= \frac{\text{FP}}{\text{FP}+\text{TN}}$ drive ROC curves.
   - **F1:** Harmonic mean of precision and recall; always guard against zero denominators.
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+`y_true = [1, 1, 0, 0]`, `y_pred = [1, 0, 0, 1]`:
+- $\text{TP} = 1,\ \text{FN} = 1,\ \text{TN} = 1,\ \text{FP} = 1$.
+- $\text{Accuracy} = \frac{2}{4} = 0.50$, $\text{Error Rate} = 0.50$.
+- $\text{Precision} = \frac{1}{2} = 0.50$, $\text{Recall} = \frac{1}{2} = 0.50$, $\text{F1} = \frac{2(0.5)(0.5)}{1.0} = 0.50$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -169,7 +203,7 @@ def classification_metrics(y_true, y_pred, n_classes=None):
     return {"confusion_matrix": cm, "accuracy": float(acc), "error_rate": float(error_rate), "per_class": per_class}
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 import java.util.Map;
 
@@ -200,16 +234,38 @@ public final class ClassificationMetrics {
 }
 ```
 
+### Step 4: Library (`sklearn`) & Plots
+```python
+import matplotlib.pyplot as plt
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, confusion_matrix
+
+y_true = [1, 1, 0, 0, 1, 0, 1, 0]
+y_pred = [1, 0, 0, 1, 1, 0, 1, 0]
+print(classification_report(y_true, y_pred))
+
+cm = confusion_matrix(y_true, y_pred)
+ConfusionMatrixDisplay(cm).plot()
+plt.title("Confusion Matrix")
+plt.show()
+```
+
 ---
 
 ## 3. ROC Curve & Trapezoidal AUC
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **What it measures:** Threshold-free ranking quality (probability a random positive scores higher than a random negative).
 - **Tie handling:** Always group identical scores before stepping TP/FP so ordering artifacts do not distort the curve.
 - **Imbalance caveat:** High ROC-AUC can still mask poor minority precision when negatives vastly outnumber positives—pair with PR-AUC.
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+`y_true = [1, 0, 1, 0]`, `scores = [0.9, 0.7, 0.4, 0.2]`:
+- Threshold sweep `(FPR, TPR)`: $(0, 0) \rightarrow (0, 0.5) \rightarrow (0.5, 0.5) \rightarrow (0.5, 1.0) \rightarrow (1.0, 1.0)$.
+- Trapezoidal AUC: $0.5 \times 0.5 + 0.5 \times 1.0 = 0.75$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -236,7 +292,7 @@ def roc_curve_and_auc(y_true, scores):
     return fpr, tpr, auc
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 import java.util.*;
 
@@ -280,16 +336,43 @@ public final class RocUtils {
 }
 ```
 
+### Step 4: Library (`sklearn`) & Plots
+```python
+import matplotlib.pyplot as plt
+from sklearn.metrics import roc_auc_score, roc_curve
+
+y_true = [1, 0, 1, 0, 1, 0]
+scores = [0.9, 0.7, 0.6, 0.4, 0.8, 0.2]
+fpr, tpr, _ = roc_curve(y_true, scores)
+auc = roc_auc_score(y_true, scores)
+
+plt.plot(fpr, tpr, label=f"AUC = {auc:.2f}")
+plt.plot([0, 1], [0, 1], "k--")
+plt.xlabel("FPR")
+plt.ylabel("TPR")
+plt.title("ROC Curve")
+plt.legend()
+plt.show()
+```
+
 ---
 
 ## 4. Regression Error Suite (MAE, MSE, RMSE)
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **MAE:** Linear penalty, robust to outliers, in target units.
 - **MSE:** Quadratic penalty, heavily penalizes large errors, smooth gradient.
 - **RMSE:** $\sqrt{\text{MSE}}$, brings MSE back to target units for interpretability.
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+`y_true = [2, 4, 10]`, `y_pred = [2, 2, 4]` $\rightarrow$ residuals `[0, 2, 6]`:
+- $\text{MAE} = \frac{0 + 2 + 6}{3} = 2.67$.
+- $\text{MSE} = \frac{0 + 4 + 36}{3} = 13.33$.
+- $\text{RMSE} = \sqrt{13.33} = 3.65$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -305,7 +388,7 @@ def regression_errors(y_true, y_pred):
     return {"mae": mae, "mse": mse, "rmse": rmse}
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 public final class RegressionErrorUtils {
     public record RegressionMetrics(double mae, double mse, double rmse) {}
@@ -324,16 +407,40 @@ public final class RegressionErrorUtils {
 }
 ```
 
+### Step 4: Library (`sklearn`) & Plots
+```python
+import matplotlib.pyplot as plt
+import numpy as np
+from sklearn.metrics import mean_absolute_error, mean_squared_error
+
+y_true = np.array([2.0, 4.0, 10.0])
+y_pred = np.array([2.0, 2.0, 4.0])
+mae = mean_absolute_error(y_true, y_pred)
+mse = mean_squared_error(y_true, y_pred)
+rmse = np.sqrt(mse)
+
+plt.bar(["MAE", "RMSE", "MSE"], [mae, rmse, mse])
+plt.title("Regression Error Sensitivity to Outliers")
+plt.show()
+```
+
 ---
 
 ## 5. `exp1_case1` — 1D Bayes Classifier
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Bayes decision rule:** For 0–1 loss, predict $\arg\max_i P(\omega_i \mid x)$.
 - **Prior shift:** Increasing $P(\omega_1)$ shifts the decision boundary toward $\omega_2$, expanding the $\omega_1$ decision region.
 - **Error probability:** $P(\text{Error} \mid x) = \min\{P(\omega_1 \mid x), P(\omega_2 \mid x)\}$.
 
-### Python (NumPy / SciPy)
+### Step 2: Tiny-Data Hand Calculation
+Given $p(x \mid \omega_1) = 0.08$, $p(x \mid \omega_2) = 0.02$:
+- **Equal priors (0.5 / 0.5):** $P(\omega_1 \mid x) = \frac{0.04}{0.04 + 0.01} = 0.80 \rightarrow \omega_1$.
+- **Skewed priors (0.1 / 0.9):** $P(\omega_1 \mid x) = \frac{0.008}{0.008 + 0.018} = 0.31 \rightarrow \omega_2$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy / SciPy)
 ```python
 import numpy as np
 from scipy.stats import norm
@@ -345,26 +452,19 @@ x1_fail = np.clip(np.random.normal(loc=20, scale=6, size=n_samples_per_class), 0
 
 mu_pass, sigma_pass = np.mean(x1_pass), np.std(x1_pass, ddof=1)
 mu_fail, sigma_fail = np.mean(x1_fail), np.std(x1_fail, ddof=1)
-
 x_vals = np.linspace(0, 50, 500)
 p_x_given_pass = norm.pdf(x_vals, loc=mu_pass, scale=sigma_pass)
 p_x_given_fail = norm.pdf(x_vals, loc=mu_fail, scale=sigma_fail)
 
-test_marks = [5, 12, 24, 28, 34, 40, 46]
 for prior_pass, prior_fail in [(0.5, 0.5), (0.3, 0.7), (0.7, 0.3)]:
     evidence = p_x_given_pass * prior_pass + p_x_given_fail * prior_fail
     post_pass = (p_x_given_pass * prior_pass) / evidence
     post_fail = (p_x_given_fail * prior_fail) / evidence
     boundary = x_vals[np.argmin(np.abs(post_pass - post_fail))]
     print(f"Priors=({prior_pass}, {prior_fail}) -> boundary ~ {boundary:.2f}")
-    for mark in test_marks:
-        pp = norm.pdf(mark, mu_pass, sigma_pass) * prior_pass
-        pf = norm.pdf(mark, mu_fail, sigma_fail) * prior_fail
-        p1 = pp / (pp + pf)
-        print(f"  Mark={mark:2d} -> {'w1' if p1 >= 0.5 else 'w2'} (P(w1|x)={p1:.3f})")
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 public final class Exp1Case1 {
     public static double normalPdf(double x, double mu, double sigma) {
@@ -373,23 +473,47 @@ public final class Exp1Case1 {
     }
 
     public static String predict(double x, double mu1, double s1, double p1, double mu2, double s2, double p2) {
-        double num1 = normalPdf(x, mu1, s1) * p1;
-        double num2 = normalPdf(x, mu2, s2) * p2;
-        return num1 >= num2 ? "w1" : "w2";
+        return normalPdf(x, mu1, s1) * p1 >= normalPdf(x, mu2, s2) * p2 ? "w1" : "w2";
     }
 }
+```
+
+### Step 4: Library (`sklearn`) & Plots
+```python
+import matplotlib.pyplot as plt
+from sklearn.naive_bayes import GaussianNB
+
+X_1d = np.r_[x1_pass, x1_fail].reshape(-1, 1)
+y_1d = np.array([1] * len(x1_pass) + [0] * len(x1_fail))
+gnb = GaussianNB().fit(X_1d, y_1d)
+probs = gnb.predict_proba(x_vals.reshape(-1, 1))[:, 1]
+
+plt.plot(x_vals, probs, label="sklearn GaussianNB P(w1|x)")
+plt.axhline(0.5, color="k", linestyle="--")
+plt.xlabel("Internal Assessment Marks")
+plt.ylabel("Posterior Probability")
+plt.legend()
+plt.show()
 ```
 
 ---
 
 ## 6. `exp1_case2` — 2D Two-Feature Bayes Classifier
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Covariance geometry:** Diagonal covariances produce axis-aligned ellipses; non-zero off-diagonals tilt the ellipses according to feature correlation.
 - **Two-class dichotomizer:** $g(x) = g_1(x) - g_2(x) = \ln \frac{p(x\mid\omega_1)}{p(x\mid\omega_2)} + \ln \frac{P(\omega_1)}{P(\omega_2)}$.
 - **Numerical stability:** Always add small diagonal jitter ($\epsilon I$) before inverting or taking determinants of sample covariance matrices.
 
-### Python (NumPy / SciPy)
+### Step 2: Tiny-Data Hand Calculation
+For $x = [30, 80]$, $\mu_1 = [38, 85]$, $\mu_2 = [20, 55]$ with equal identity covariances:
+- Squared distance to $\mu_1$: $(30-38)^2 + (80-85)^2 = 64 + 25 = 89$.
+- Squared distance to $\mu_2$: $(30-20)^2 + (80-55)^2 = 100 + 625 = 725$.
+- Since $89 < 725$ (with equal priors), predict **$\omega_1$**.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy / SciPy)
 ```python
 import numpy as np
 from scipy.stats import multivariate_normal
@@ -411,11 +535,9 @@ grid_pts = np.dstack((GX1, GX2))
 
 pdf_w1 = multivariate_normal(mu1_hat, cov1_hat).pdf(grid_pts)
 pdf_w2 = multivariate_normal(mu2_hat, cov2_hat).pdf(grid_pts)
-prior_scenarios = [(0.5, 0.5), (0.3, 0.7), (0.7, 0.3)]
-test_students = np.array([[40.0, 90.0], [28.0, 75.0], [15.0, 50.0]])
 ```
 
-### Plain Java (2D Gaussian Helper)
+#### Plain Java (2D Gaussian Helper)
 ```java
 public final class Exp1Case2 {
     public static double pdf2d(double[] x, double[] mu, double[][] cov) {
@@ -435,16 +557,43 @@ public final class Exp1Case2 {
 }
 ```
 
+### Step 4: Library (`sklearn`) & Contour Plot
+```python
+import matplotlib.pyplot as plt
+from sklearn.discriminant_analysis import QuadraticDiscriminantAnalysis
+
+X_2d = np.vstack([X_w1, X_w2])
+y_2d = np.array([1] * len(X_w1) + [0] * len(X_w2))
+qda = QuadraticDiscriminantAnalysis().fit(X_2d, y_2d)
+Z = qda.predict_proba(np.c_[GX1.ravel(), GX2.ravel()])[:, 1].reshape(GX1.shape)
+
+plt.contourf(GX1, GX2, Z, levels=20, alpha=0.6)
+plt.contour(GX1, GX2, Z, levels=[0.5], colors="black")
+plt.scatter(X_w1[:, 0], X_w1[:, 1], label="w1 (Pass)")
+plt.scatter(X_w2[:, 0], X_w2[:, 1], label="w2 (Fail)")
+plt.xlabel("Marks"); plt.ylabel("Attendance (%)"); plt.legend()
+plt.title("QDA Decision Boundary")
+plt.show()
+```
+
 ---
 
 ## 7. `exp2` — Minimum Risk Bayesian Classifier
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Conditional risk:** $R(\alpha_i \mid x) = \sum_j \lambda(\alpha_i \mid \omega_j) P(\omega_j \mid x)$.
 - **Asymmetric costs:** When approving a high-risk customer costs $10\times$ more than rejecting a low-risk one, the boundary shifts sharply toward stricter approval (higher credit score, lower DTI).
 - **Special case:** Under 0–1 loss ($\lambda_{ij} = 1 - \delta_{ij}$), minimum risk reduces exactly to MAP classification.
 
-### Python (NumPy / SciPy)
+### Step 2: Tiny-Data Hand Calculation
+Suppose $P(\omega_1 \mid x) = 0.85$, $P(\omega_2 \mid x) = 0.15$, and $L = \begin{bmatrix} 0 & 10 \\ 1 & 0 \end{bmatrix}$:
+- $R(\text{Approve} \mid x) = 0(0.85) + 10(0.15) = 1.50$.
+- $R(\text{Reject} \mid x) = 1(0.85) + 0(0.15) = 0.85$.
+- Even though $\omega_1$ is far more likely, **Reject** wins because $0.85 < 1.50$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -458,7 +607,7 @@ def compute_conditional_risks(p1_grid, p2_grid, prior1, prior2, L):
     return post1, post2, r_approve, r_reject
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 public final class Exp2MinRisk {
     public static double[] conditionalRisks(double[] posteriors, double[][] lossMatrix) {
@@ -479,16 +628,31 @@ public final class Exp2MinRisk {
 }
 ```
 
+### Step 4: Library (`sklearn` + `matplotlib`)
+In production, pair calibrated posteriors from `QuadraticDiscriminantAnalysis` or `LogisticRegression` with the exact loss threshold $P(\omega_2 \mid x) < \frac{1}{1 + \lambda_{01}}$:
+```python
+# With L = [[0, 10], [1, 0]], approve only if P(w2|x) < 1/11 (~0.091)
+threshold_approve = 1.0 / (1.0 + 10.0)
+print(f"Approve only when P(High-Risk | x) < {threshold_approve:.3f}")
+```
+
 ---
 
 ## 8. `exp3` — Bernoulli Naïve Bayes Classifier
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Explicit absence:** Bernoulli NB models **both** $x_j = 1$ (present) and $x_j = 0$ (absent).
 - **Laplace smoothing:** $\theta_{j \mid c} = \frac{\text{count}(x_j = 1, c) + \alpha}{N_c + 2\alpha}$ (note the $2\alpha$ denominator for binary outcomes).
 - **Interview upgrade:** Always compute scores in **log-space** and normalize with log-sum-exp to prevent underflow for large vocabularies.
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+Class `Spam` ($N_c = 2$ rows): `[[1, 0], [1, 1]]`, $\alpha = 1$:
+- Feature 0 (`free`): $\theta_{0 \mid \text{Spam}} = \frac{2 + 1}{2 + 2} = 0.75$.
+- Feature 1 (`offer`): $\theta_{1 \mid \text{Spam}} = \frac{1 + 1}{2 + 2} = 0.50$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -518,7 +682,7 @@ def predict_bernoulli_nb_logspace(x_vec, priors, theta):
     return max(posteriors, key=posteriors.get), posteriors
 ```
 
-### Plain Java (Log-Space)
+#### Plain Java (Log-Space)
 ```java
 import java.util.*;
 
@@ -567,16 +731,31 @@ public final class BernoulliNB {
 }
 ```
 
+### Step 4: Library (`sklearn`) Verification
+```python
+from sklearn.naive_bayes import BernoulliNB
+
+clf = BernoulliNB(alpha=1.0).fit(X_train_bin, y_train)
+print("sklearn BernoulliNB proba:", clf.predict_proba([[1, 0, 1, 0]]))
+```
+
 ---
 
 ## 9. `exp4` — Multinomial Naïve Bayes Classifier
 
-### Concept & Interview Points
+### Step 1: Concept & Interview Points
 - **Frequency counts:** Models how often each feature/token appears; uses Laplace smoothing denominator $\text{total actions in } c + \alpha V$.
 - **Log-posterior scoring:** $\text{score}(c \mid x) = \ln P(c) + \sum_j x_j \ln P(j \mid c)$.
 - **Strengths & limits:** Very fast $O(d)$ baseline in high dimensions; correlated features can double-count evidence and distort calibration.
 
-### Python (NumPy)
+### Step 2: Tiny-Data Hand Calculation
+Class `Defender` ($V = 2$ features: `[Tackles, Shots]`), counts `[6, 2]` (total = 8), $\alpha = 1$:
+- $P(\text{Tackles} \mid \text{Defender}) = \frac{6 + 1}{8 + 2} = 0.70$.
+- $P(\text{Shots} \mid \text{Defender}) = \frac{2 + 1}{8 + 2} = 0.30$.
+
+### Step 3: Code From Scratch
+
+#### Python (NumPy)
 ```python
 import numpy as np
 
@@ -602,7 +781,7 @@ def predict_multinomial_nb(X_ev, priors, cond_probs):
     return np.array(preds)
 ```
 
-### Plain Java
+#### Plain Java
 ```java
 import java.util.*;
 
@@ -641,4 +820,19 @@ public final class MultinomialNB {
         return bestClass;
     }
 }
+```
+
+### Step 4: Library (`sklearn`) & Confusion Matrix Plot
+```python
+import matplotlib.pyplot as plt
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, confusion_matrix
+from sklearn.naive_bayes import MultinomialNB
+
+mnb = MultinomialNB(alpha=1.0).fit(X_train, y_train)
+y_pred = mnb.predict(X_test)
+print(classification_report(y_test, y_pred))
+
+ConfusionMatrixDisplay(confusion_matrix(y_test, y_pred)).plot()
+plt.title("Multinomial NB Confusion Matrix")
+plt.show()
 ```
